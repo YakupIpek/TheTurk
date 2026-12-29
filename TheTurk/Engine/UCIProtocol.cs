@@ -117,7 +117,7 @@ public class UCIProtocol
                 break;
 
             case ["show"]:
-                //engine.Board.ShowBoard();
+                ShowBoard();
                 break;
 
             case ["zobrist"]:
@@ -131,6 +131,54 @@ public class UCIProtocol
             default:
                 Console.WriteLine("[DEBUG] Unknown command!");
                 break;
+        }
+    }
+
+    private void ShowBoard()
+    {
+        const string pieces = "KQRBNPkqrbnp";
+        const string symbols = "♔♕♖♗♘♙♚♛♜♝♞♟";
+        bool color = !Console.IsOutputRedirected;
+        var foreground = Console.ForegroundColor;
+        var background = Console.BackgroundColor;
+
+        void RestoreColors()
+        {
+            if (!color) return;
+            Console.BackgroundColor = background;
+            Console.ForegroundColor = foreground;
+        }
+
+        try
+        {
+            for (int rank = 7; rank >= 0; rank--)
+            {
+                for (int row = 0; row < 3; row++)
+                {
+                    Console.Write(row == 1 ? $" {rank + 1} " : "   ");
+                    for (int file = 0; file < 8; file++)
+                    {
+                        var piece = board.GetPiece(rank * 8 + file);
+                        int index = pieces.IndexOf(Notation.GetChar(piece));
+                        if (color)
+                        {
+                            Console.BackgroundColor = (rank + file) % 2 == 0
+                                ? ConsoleColor.DarkGray : ConsoleColor.Gray;
+                            Console.ForegroundColor = index < 6 ? ConsoleColor.White : ConsoleColor.Black;
+                        }
+                        char center = row == 1 && index >= 0 ? symbols[index] : ' ';
+                        Console.Write($"  {center}  ");
+                    }
+                    RestoreColors();
+                    Console.WriteLine();
+                }
+            }
+            Console.WriteLine("     a    b    c    d    e    f    g    h");
+            Console.WriteLine(board.SideToMove == Color.White ? "White to move" : "Black to move");
+        }
+        finally
+        {
+            RestoreColors();
         }
     }
 
