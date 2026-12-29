@@ -22,7 +22,6 @@ public class BoardState
     public Color SideToMove;
     public byte HalfmoveClock;
 
-    public bool? inCheck;
     
     public const ulong BlackQueensideRookBit = 0x0100000000000000UL;//1UL << Notation.ToSquare("a8");
     public const ulong BlackKingsideRookBit = 0x8000000000000000UL;//1UL << Notation.ToSquare("h8");
@@ -387,7 +386,7 @@ public class BoardState
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool InCheck()
     {
-        return inCheck ??= SideToMove == Color.White ? IsAttackedByBlack(LSB(Kings & White)) : IsAttackedByWhite(LSB(Kings & Black));
+        return InCheck(SideToMove);
     }
 
 
