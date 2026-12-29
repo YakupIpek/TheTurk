@@ -152,7 +152,7 @@ public class UCIProtocol
                 return;
             }
 
-            var cancel = move.CapturedPieceType() is Piece.None || move.MovingPieceType() is Piece.Pawn;
+            var cancel = move.CapturedPieceType() is not Piece.None || move.MovingPieceType() is Piece.Pawn;
 
             engine.RepetitionDetector.Add(next.ZobristKey, cancel);
 
