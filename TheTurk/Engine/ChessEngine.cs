@@ -229,7 +229,8 @@ namespace TheTurk.Engine
 
                 isCaptureMove = move.CapturedPieceType() is not Piece.None;
 
-                var importantMove = (movesIndex < 3) || depth >= 3 || move.IsPromotion() || move.IsEnPassant() || (isCaptureMove && movesIndex < 6) || nextPosition.InCheck();
+                bool? givesCheck = null;
+                var importantMove = (movesIndex < 3) || depth >= 3 || move.IsPromotion() || move.IsEnPassant() || (isCaptureMove && movesIndex < 6) || (givesCheck ??= nextPosition.InCheck());
 
                 Node<Move>? line = null;
 
@@ -242,7 +243,7 @@ namespace TheTurk.Engine
 
                 if (importantMove)
                 {
-                    var r = move.IsPromotion() || move.IsEnPassant() || nextPosition.InCheck() ? 0 : 1;
+                    var r = move.IsPromotion() || move.IsEnPassant() || (givesCheck ??= nextPosition.InCheck()) ? 0 : 1;
 
                     var pvNode = movesIndex == 0 &&  move.Equals(bestLine.ElementAtOrDefault(height));
                     (int score, Node<Move>? line) fullSearch(bool nullEnabled) => Search(nextPosition, -beta, -alpha, depth - r, height + 1, nullEnabled, isCaptureMove, collectPV).Negate();
