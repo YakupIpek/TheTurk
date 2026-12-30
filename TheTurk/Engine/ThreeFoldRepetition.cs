@@ -107,7 +107,13 @@ public class SearchStack<T>(int size) : IEnumerable<T>
 {
     public T[] items = new T[size];
     public int Count { get; private set; }
-    public void Push(T item) => items[Count++] = item;
+    public void Push(T item)
+    {
+        if (Count == items.Length)
+            Array.Resize(ref items, Math.Max(1, items.Length * 2));
+
+        items[Count++] = item;
+    }
 
     public T Pop() => items[--Count];
 

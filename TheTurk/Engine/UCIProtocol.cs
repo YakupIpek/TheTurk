@@ -210,6 +210,9 @@ public class UCIProtocol
 
             var cancel = move.CapturedPieceType() is not Piece.None || move.MovingPieceType() is Piece.Pawn;
 
+            if (cancel)
+                positionHistory.Clear();
+
             positionHistory.Add((next.ZobristKey, cancel));
 
             board = next;
