@@ -1,36 +1,27 @@
-﻿using TheTurk.Bitboards;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using TheTurk.Bitboards;
 
 namespace TheTurk.Engine;
 
-// Entry type flags for transposition table
-public enum HashEntryType
+public enum HashEntryType : byte
 {
     None,
-    Exact,  // Exact score
-    LowerBound,  // Upper bound (fail low)
-    UpperBound    // Lower bound (fail high)
+    Exact,
+    LowerBound, // fail high
+    UpperBound  // fail low
 }
 
-// Transposition table entry
-public class TEntry
+public struct TEntry
 {
-    public ulong Hash { get; set; }        // Position zobrist hash
-    public int Depth { get; set; }         // Search depth
-    public int Score { get; set; }         // Evaluation score
-    public HashEntryType Flag { get; set; } // Entry type
-    public int Age { get; set; }           // Age (which search iteration it was added)
-    public Node<Move>? BestMove { get; set; }     // Best move from this position
+    public ulong Hash;
+    public int Score;
+    public Move BestMove;
+    public int Age;
+    public short Depth;
+    public HashEntryType Flag;
 
-    public static int SizeOf()
-    {
-        var hashSize = sizeof(ulong);
-        var depthSize = sizeof(int);
-        var scoreSize = sizeof(int);
-        var flagSize = sizeof(HashEntryType);
-        var ageSize = sizeof(int);
-        var moveSize = 3 * sizeof(int); // Move: From + To + Index
-        return hashSize + depthSize + scoreSize + flagSize + ageSize + moveSize;
-    }
+    public static int SizeOf() => Unsafe.SizeOf<TEntry>();
 }
 
 public class TranspositionTable
@@ -38,92 +29,72 @@ public class TranspositionTable
     public readonly TEntry[] table;
     private readonly ulong mask;
     private int currentAge;
+
     public TranspositionTable(int sizeMB)
     {
-        // Convert size from MB to entry count
-        var entrySize = TEntry.SizeOf();
-
-        var entriesCount = (sizeMB * 1024 * 1024) / entrySize;
-
-        // Round to nearest power of 2
-        var size = (ulong)Math.Pow(2, Math.Floor(Math.Log(entriesCount, 2)));
-
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sizeMB);
+        long capacity = (long)sizeMB * 1024 * 1024 / TEntry.SizeOf();
+        int size = 1 << BitOperations.Log2((ulong)Math.Min(capacity, Array.MaxLength));
         table = new TEntry[size];
-
-        mask = size - 1; // Fast modulo for power of 2 sizes 2^n - 1
+        mask = (ulong)(size - 1);
     }
 
-    // Called when a new search begins
-    public void IncrementAge()
-    {
-        currentAge++;
-    }
+    public void IncrementAge() => currentAge++;
 
-
-    // Get table index from hash
-    private int GetIndex(ulong hash) => (int)(hash & mask);
-
-    // Store/update data in the table
     public void Store(ulong hash, int depth, int height, int score, HashEntryType flag, Node<Move>? bestMove)
-    {
-        var index = GetIndex(hash);
-        var entry = table[index] ?? new();
+        => StoreMove(hash, depth, height, score, flag, bestMove?.Value ?? default);
 
-        if (ChessEngine.GetCheckmateInfo(score) is { IsCheckmate: true })
+    internal void StoreMove(ulong hash, int depth, int height, int score, HashEntryType flag, Move bestMove)
+    {
+        ref var entry = ref table[hash & mask];
+        if (entry.Flag != HashEntryType.None && currentAge - entry.Age <= 2)
+        {
+            if (entry.Depth > depth || (entry.Depth == depth &&
+                entry.Flag == HashEntryType.Exact && flag != HashEntryType.Exact))
+                return;
+        }
+
+        if (ChessEngine.GetCheckmateInfo(score).IsCheckmate)
             score += Math.Sign(score) * height;
 
-        entry.Hash = hash;
-        entry.Depth = depth;
-        entry.Score = score;
-        entry.Flag = flag;
-        entry.BestMove = bestMove;
-        entry.Age = currentAge;
-        table[index] = entry;
+        entry = new TEntry
+        {
+            Hash = hash, Depth = checked((short)depth), Score = score,
+            Flag = flag, BestMove = bestMove, Age = currentAge
+        };
     }
+
+    private static Node<Move>? AsNode(Move move) =>
+        move.Flags == Piece.None ? null : new Node<Move>(move);
 
     public Node<Move>? TryGetBestMove(ulong hash, int depth)
     {
-        var index = GetIndex(hash);
-        var entry = table[index];
-
-        if (hash == entry?.Hash && entry?.Depth >= depth)
-            return entry.BestMove;
-
-        return null;
+        ref readonly var entry = ref table[hash & mask];
+        return entry.Hash == hash && entry.Depth >= depth ? AsNode(entry.BestMove) : null;
     }
 
-    public (bool Valid, int Score, Node<Move>? BestMove) TryGetBestMove(ulong hash, int depth, int height, bool isPvNode, int alpha, int beta)
+    public (bool Valid, int Score, Node<Move>? BestMove) TryGetBestMove(
+        ulong hash, int depth, int height, bool isPvNode, int alpha, int beta)
     {
-        var index = GetIndex(hash);
-        var entry = table[index];
-
-        if (entry is null)
+        ref readonly var entry = ref table[hash & mask];
+        if (entry.Flag == HashEntryType.None || entry.Hash != hash || currentAge - entry.Age > 2)
             return (false, 0, null);
 
-        // No match found for this hash
-        if (entry.Hash != hash)
-            return (false, 0, null);
-
-        if (currentAge > entry.Age + 2)
-            return (false, 0, null);
-
-        // Don't use score if depth is insufficient
+        var move = AsNode(entry.BestMove);
         if (entry.Depth < depth)
-            return (false, 0, entry.BestMove);
+            return (false, 0, move);
 
-        var score = entry.Score;
-
-        if (ChessEngine.GetCheckmateInfo(score) is { IsCheckmate: true })
+        int score = entry.Score;
+        if (ChessEngine.GetCheckmateInfo(score).IsCheckmate)
             score -= Math.Sign(score) * height;
 
-        var result = (true, score, entry.BestMove);
-
-        return entry.Flag switch
+        bool valid = entry.Flag switch
         {
-            HashEntryType.Exact when !isPvNode => result,
-            HashEntryType.LowerBound when score >= beta => result,
-            HashEntryType.UpperBound when score <= alpha => result,
-            _ => (false, 0, entry.BestMove)
+            HashEntryType.Exact => !isPvNode,
+            HashEntryType.LowerBound => score >= beta,
+            HashEntryType.UpperBound => score <= alpha,
+            _ => false
         };
+        return (valid, valid ? score : 0, move);
     }
 }

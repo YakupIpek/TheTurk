@@ -208,7 +208,7 @@ namespace TheTurk.Engine
             var movesIndex = -1;
 
             Node<Move>? variation = null;
-            Node<Move>? bestMove = null;
+            Move bestMove = default;
 
             var entryType = HashEntryType.UpperBound;
             var bestScore = -Infinity;
@@ -261,11 +261,13 @@ namespace TheTurk.Engine
                 }
 
                 RepetitionDetector.Remove();
+                if (!CanSearch())
+                    return (Draw, null);
 
                 if (score > bestScore)
                 {
                     bestScore = score;
-                    bestMove = new Node<Move>(move, line);
+                    bestMove = move;
 
                     if (score > alpha)
                     {
@@ -292,7 +294,10 @@ namespace TheTurk.Engine
             if (movesIndex == -1)
                 return (GetCheckMateOrStaleMateScore(board, height), null);
 
-            TranspositionTable.Store(board.ZobristKey, depth, height, bestScore, entryType, bestMove);
+            if (!CanSearch())
+                return (Draw, null);
+
+            TranspositionTable.StoreMove(board.ZobristKey, depth, height, bestScore, entryType, bestMove);
 
             return (bestScore, variation);
         }
@@ -325,6 +330,8 @@ namespace TheTurk.Engine
                 bool repeated = RepetitionDetector.Add(nextPosition.ZobristKey, false);
                 int score = repeated ? Draw : -QuiescenceSearch(nextPosition, -beta, -alpha, depth + 1);
                 RepetitionDetector.Remove();
+                if (!CanSearch())
+                    return Draw;
 
                 if (score >= beta) // The move is too good
                     return score;

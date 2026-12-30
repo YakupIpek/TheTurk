@@ -181,8 +181,7 @@ public class BoardState
 
         //Update Zobrist-Hash
         ZobristKey ^= Zobrist.SideToMove;
-        if (from.EnPassant > 0)
-            ZobristKey ^= Zobrist.Flags(LSB(from.EnPassant));
+        ZobristKey ^= from.EnPassantHash();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -482,6 +481,36 @@ public class BoardState
     private int Bit(ulong bb, int square, int shift) => (int)(bb >> square & 1) << shift;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ulong EnPassantHash()
+    {
+        if (EnPassant == 0 || ((White | Black) & EnPassant) != 0)
+            return 0;
+
+        bool white = SideToMove == Color.White;
+        int target = LSB(EnPassant);
+        if ((target >> 3) != (white ? 5 : 2))
+            return 0;
+
+        int captured = target + (white ? -8 : 8);
+        ulong enemy = white ? Black : White;
+        if ((enemy & Pawns & (1UL << captured)) == 0)
+            return 0;
+
+        // Test king safety without updating the hash recursively.
+        ulong candidates = (white ? White : Black) & Pawns & KingTargets[captured]
+            & (0xFFUL << (captured & ~7));
+        while (candidates != 0)
+        {
+            int from = LSB(candidates);
+            var pawn = white ? Piece.WhitePawn : Piece.BlackPawn;
+            var move = new Move(pawn | Piece.EnPassant, from, target, Piece.None);
+            if (new BoardState().PlayWithoutHashAndEval(this, move))
+                return Zobrist.Flags(target);
+            candidates = ClearLSB(candidates);
+        }
+        return 0;
+    }
+
     public void UpdateHash()
     {
         //Side to move
@@ -495,7 +524,8 @@ public class BoardState
         }
 
         //En passent & Castling
-        for (ulong bits = CastleFlags | EnPassant; bits != 0; bits = ClearLSB(bits))
+        ZobristKey ^= EnPassantHash();
+        for (ulong bits = CastleFlags; bits != 0; bits = ClearLSB(bits))
             ZobristKey ^= Zobrist.Flags(LSB(bits));
     }
 
@@ -536,7 +566,8 @@ public class BoardState
         }
 
         //En passent & Castling
-        for (ulong bits = CastleFlags ^ from.CastleFlags | EnPassant ^ from.EnPassant; bits != 0; bits = ClearLSB(bits))
+        ZobristKey ^= EnPassantHash() ^ from.EnPassantHash();
+        for (ulong bits = CastleFlags ^ from.CastleFlags; bits != 0; bits = ClearLSB(bits))
             ZobristKey ^= Zobrist.Flags(LSB(bits));
     }
 
