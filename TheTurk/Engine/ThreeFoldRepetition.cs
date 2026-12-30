@@ -67,6 +67,18 @@ public class ThreeFoldRepetition
             keys[index] = info;
     }
 
+    public void TrimGameHistory()
+    {
+        if (indexes.Count == 0 || !indexes.Peek().Cancel)
+            return;
+
+        var current = indexes.Pop();
+        while (indexes.Count > 0)
+            keys[indexes.Pop().Index] = default;
+
+        indexes.Push(current);
+    }
+
     public void Migrate()
     {
         IsThreeFoldRepetetion = false;
@@ -109,7 +121,13 @@ public class SearchStack<T>(int size) : IEnumerable<T>
 {
     public T[] items = new T[size];
     public int Count { get; private set; }
-    public void Push(T item) => items[Count++] = item;
+    public void Push(T item)
+    {
+        if (Count == items.Length)
+            Array.Resize(ref items, Math.Max(1, items.Length * 2));
+
+        items[Count++] = item;
+    }
 
     public T Pop() => items[--Count];
 

@@ -167,6 +167,7 @@ public class UCIProtocol
                 return;
             }
 
+            board.ThreeFoldRepetetion.TrimGameHistory();
         }
     }
 
