@@ -301,40 +301,43 @@ namespace TheTurk.Engine
         {
             nodes++;
 
-            var standPat = (int)board.SideToMove * Evaluation.Evaluate(board);
-
-            var bestScore = standPat;
-
-            if (standPat >= beta)
-                return standPat;
-
-            if (standPat > alpha)
+            bool inCheck = board.InCheck();
+            int bestScore = -Infinity;
+            if (!inCheck)
             {
-                alpha = standPat;
+                bestScore = (int)board.SideToMove * Evaluation.Evaluate(board);
+                if (bestScore >= beta)
+                    return bestScore;
+
+                alpha = Math.Max(alpha, bestScore);
             }
 
             var moveGen = new MoveGen(board);
+            var moves = inCheck ? moveGen.GenerateMoves() : moveGen.GenerateQuiscenceMoves();
 
-            var moves = moveGen.GenerateQuiscenceMoves().OrderByDescending(move => move.MvvLvaScore());
-
-            foreach (var move in moves)
+            foreach (var move in moves.OrderByDescending(move => move.MvvLvaScore()))
             {
                 var nextPosition = new BoardState();
-
-                if (!nextPosition.PlayWithoutHashAndEval(board, move))
+                if (!nextPosition.Play(board, move))
                     continue;
 
-                var score = -QuiescenceSearch(nextPosition, -beta, -alpha, depth + 1);
+                // Quiet evasions can give check back and repeat a position.
+                bool repeated = RepetitionDetector.Add(nextPosition.ZobristKey, false);
+                int score = repeated ? Draw : -QuiescenceSearch(nextPosition, -beta, -alpha, depth + 1);
+                RepetitionDetector.Remove();
 
                 if (score >= beta) // The move is too good
                     return score;
 
-                if (score> bestScore)
+                if (score > bestScore)
                     bestScore = score;
 
                 if (score > alpha)// Best move so far
                     alpha = score;
             }
+
+            if (bestScore == -Infinity)
+                return GetCheckMateOrStaleMateScore(board, depth);
 
             return bestScore;
         }
