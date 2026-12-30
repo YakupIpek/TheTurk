@@ -70,6 +70,10 @@ public class ThreeFoldRepetition
     public void Migrate()
     {
         IsThreeFoldRepetetion = false;
+        // Repeated UCI go commands can reuse an already migrated position.
+        if (indexes.Count == 0)
+            return;
+
         var deleteMode = false;
 
         foreach (var (index, cancel) in indexes)
