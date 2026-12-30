@@ -8,6 +8,7 @@ public class UCIProtocol
 {
     public ChessEngine engine;
     public BoardState board;
+    private readonly List<(ulong Key, bool Cancel)> positionHistory = [];
 
     public UCIProtocol()
     {
@@ -35,6 +36,8 @@ public class UCIProtocol
         while (true)
         {
             var input = await reader.ReadLineAsync();
+
+            if (input == null) { writer.TryComplete(); return; }
 
             var command = input.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
@@ -116,6 +119,10 @@ public class UCIProtocol
                 HandleGo(int.MaxValue);
                 break;
 
+            case ["go", .. var options] when TryGetClockBudget(options, out var budget):
+                HandleGo(budget);
+                break;
+
             case ["show"]:
                 ShowBoard();
                 break;
@@ -184,7 +191,8 @@ public class UCIProtocol
 
     public void ApplyMoves(params string[] moves)
     {
-        engine.RepetitionDetector.Add(board.ZobristKey, false);
+        positionHistory.Clear();
+        positionHistory.Add((board.ZobristKey, false));
 
         foreach (var moveNotation in moves)
         {
@@ -202,25 +210,66 @@ public class UCIProtocol
 
             var cancel = move.CapturedPieceType() is not Piece.None || move.MovingPieceType() is Piece.Pawn;
 
-            engine.RepetitionDetector.Add(next.ZobristKey, cancel);
+            positionHistory.Add((next.ZobristKey, cancel));
 
             board = next;
         }
     }
 
-    private void HandleGo(int time)
+    private bool TryGetClockBudget(string[] options, out int budget)
     {
-        var results = engine.Run(board, time);
-
-        var bestLine = new List<Move>();
-
-        foreach (var result in results)
+        budget = 0;
+        bool white = board.SideToMove == Color.White;
+        int remaining = -1;
+        int increment = 0;
+        int moves = 30;
+        for (int i = 0; i + 1 < options.Length; i++)
         {
-            WriteOutput(result);
-            bestLine = result.BestLine;
+            if (!int.TryParse(options[i + 1], out int value) || value < 0)
+                continue;
+
+            if (options[i] == (white ? "wtime" : "btime"))
+                remaining = value;
+            else if (options[i] == (white ? "winc" : "binc"))
+                increment = value;
+            else if (options[i] == "movestogo" && value > 0)
+                moves = value;
         }
 
-        Console.WriteLine("bestmove " + bestLine.First());
+        if (remaining < 0)
+            return false;
+
+        // Reserve time for scheduling and communication with the GUI.
+        int available = Math.Max(1, remaining - Math.Max(10, remaining / 20));
+        budget = (int)Math.Clamp((long)available / moves + increment * 3L / 4, 1, available);
+        return true;
+    }
+
+    private void HandleGo(int time)
+    {
+        var next = new BoardState();
+        var fallback = new MoveGen(board).GenerateMoves()
+            .FirstOrDefault(move => next.PlayWithoutHashAndEval(board, move));
+        if (fallback.Equals(default(Move)))
+        {
+            Console.WriteLine("bestmove 0000");
+            return;
+        }
+
+        // Run consumes the repetition history, even when the GUI repeats go.
+        engine.RepetitionDetector = new RepetitionDetector();
+        foreach (var (key, cancel) in positionHistory)
+            engine.RepetitionDetector.Add(key, cancel);
+
+        var bestMove = fallback;
+        foreach (var result in engine.Run(board, time))
+        {
+            WriteOutput(result);
+            if (result.BestLine.Count > 0)
+                bestMove = result.BestLine[0];
+        }
+
+        Console.WriteLine("bestmove " + bestMove);
     }
 
     public static void WriteOutput(EngineResult result)
